@@ -7,7 +7,7 @@ const { isWithinProximity } = require('../utils/distance');
  * Contains all business logic for ride management
  */
 class RideService {
-  
+
   /**
    * Create a new happiness ride
    */
@@ -15,7 +15,7 @@ class RideService {
     try {
       const ride = new Ride(rideData);
       await ride.save();
-      
+
       return {
         success: true,
         ride
@@ -31,12 +31,75 @@ class RideService {
   }
 
   /**
+   * Schedule a new ride
+   */
+  async scheduleRide(rideData) {
+    try {
+      // Force status to scheduled
+      const scheduledRideData = {
+        ...rideData,
+        status: 'scheduled'
+      };
+
+      const ride = new Ride(scheduledRideData);
+
+      // Pre-calculate the route for the scheduled ride so it can be displayed
+      if (ride.destination && ride.destination.coordinates) {
+        const routeResult = await mapboxService.calculateRouteWithWaypoints(
+          ride.location,
+          [],
+          ride.destination
+        );
+
+        if (routeResult.success) {
+          ride.route = routeResult.route;
+        }
+      }
+
+      await ride.save();
+
+      return {
+        success: true,
+        ride
+      };
+    } catch (error) {
+      console.error('Schedule ride error:', error);
+      return {
+        success: false,
+        message: 'Failed to schedule ride',
+        error: error.message
+      };
+    }
+  }
+
+  /**
+   * Get all scheduled rides
+   */
+  async getScheduledRides() {
+    try {
+      const rides = await Ride.find({ status: 'scheduled' });
+
+      return {
+        success: true,
+        rides
+      };
+    } catch (error) {
+      console.error('Get scheduled rides error:', error);
+      return {
+        success: false,
+        message: 'Failed to fetch scheduled rides',
+        error: error.message
+      };
+    }
+  }
+
+  /**
    * Get all active rides
    */
   async getActiveRides() {
     try {
       const rides = await Ride.find({ status: 'active' });
-      
+
       return {
         success: true,
         rides
@@ -52,12 +115,46 @@ class RideService {
   }
 
   /**
+   * Get nearby rides
+   */
+  async getNearbyRides(latitude, longitude, radiusInKm = 10) {
+    try {
+      const radiusInMeters = radiusInKm * 1000;
+
+      const rides = await Ride.find({
+        status: { $in: ['active', 'scheduled'] },
+        location: {
+          $nearSphere: {
+            $geometry: {
+              type: 'Point',
+              coordinates: [parseFloat(longitude), parseFloat(latitude)]
+            },
+            $maxDistance: radiusInMeters
+          }
+        }
+      });
+
+      return {
+        success: true,
+        rides
+      };
+    } catch (error) {
+      console.error('Get nearby rides error:', error);
+      return {
+        success: false,
+        message: 'Failed to fetch nearby rides',
+        error: error.message
+      };
+    }
+  }
+
+  /**
    * Get ride by ID
    */
   async getRideById(rideId) {
     try {
       const ride = await Ride.findById(rideId);
-      
+
       if (!ride) {
         return {
           success: false,
@@ -86,7 +183,7 @@ class RideService {
   async joinRide(rideId, userLocation, userName) {
     try {
       const ride = await Ride.findById(rideId);
-      
+
       if (!ride) {
         return {
           success: false,
@@ -101,25 +198,47 @@ class RideService {
         };
       }
 
-      // CRITICAL: Validate 5km proximity
-      const vehicleLocation = ride.currentLocation.coordinates;
-      const maxDistance = parseFloat(process.env.MAX_JOIN_DISTANCE_KM) || 5;
-      
-      const proximityCheck = isWithinProximity(
+      // Phase 6: Validate 5km proximity from vehicle AND 10km proximity from route polyline
+      const vehicleLocation = ride.location.coordinates;
+      const MAX_VEHICLE_DISTANCE = parseFloat(process.env.MAX_JOIN_DISTANCE_KM) || 5;
+      const MAX_ROUTE_DISTANCE = 10;
+
+      const vehicleDist = isWithinProximity(
         userLocation.latitude,
         userLocation.longitude,
-        vehicleLocation[1], // latitude
-        vehicleLocation[0], // longitude
-        maxDistance
+        vehicleLocation[1],
+        vehicleLocation[0],
+        MAX_VEHICLE_DISTANCE
       );
 
-      // Reject if user is too far
-      if (!proximityCheck.isWithinRange) {
+      let routeDist = { isWithinRange: true, distance: 0 }; // Default pass if no route
+
+      if (ride.route && ride.route.geometry && ride.route.geometry.coordinates) {
+        const { distanceToPolyline } = require('../utils/distance');
+        const d = distanceToPolyline(
+          userLocation.latitude,
+          userLocation.longitude,
+          ride.route.geometry.coordinates
+        );
+        routeDist = { isWithinRange: d <= MAX_ROUTE_DISTANCE, distance: parseFloat(d.toFixed(2)) };
+      }
+
+      // Reject if user is too far from route or too far from vehicle
+      if (!vehicleDist.isWithinRange) {
         return {
           success: false,
-          message: `You are ${proximityCheck.distance}km away. Must be within ${maxDistance}km to join.`,
-          distance: proximityCheck.distance,
-          maxDistance
+          message: `You are ${vehicleDist.distance}km from the vehicle. Must be within ${MAX_VEHICLE_DISTANCE}km to join.`,
+          distance: vehicleDist.distance,
+          maxDistance: MAX_VEHICLE_DISTANCE
+        };
+      }
+
+      if (!routeDist.isWithinRange) {
+        return {
+          success: false,
+          message: `You are ${routeDist.distance}km from the route. Must be within ${MAX_ROUTE_DISTANCE}km to join.`,
+          distance: routeDist.distance,
+          maxDistance: MAX_ROUTE_DISTANCE
         };
       }
 
@@ -137,7 +256,7 @@ class RideService {
 
       // Recalculate route with new waypoint
       const routeResult = await mapboxService.calculateRouteWithWaypoints(
-        ride.currentLocation,
+        ride.location,
         ride.waypoints,
         ride.destination
       );
@@ -171,7 +290,7 @@ class RideService {
   async updateVehicleLocation(rideId, newLocation) {
     try {
       const ride = await Ride.findById(rideId);
-      
+
       if (!ride) {
         return {
           success: false,
@@ -180,12 +299,12 @@ class RideService {
       }
 
       // Update current location
-      ride.currentLocation.coordinates = [newLocation.longitude, newLocation.latitude];
+      ride.location.coordinates = [newLocation.longitude, newLocation.latitude];
 
       // Recalculate route from new position
       if (ride.waypoints.length > 0 || ride.destination) {
         const routeResult = await mapboxService.calculateRouteWithWaypoints(
-          ride.currentLocation,
+          ride.location,
           ride.waypoints,
           ride.destination
         );
@@ -232,6 +351,83 @@ class RideService {
       return {
         success: false,
         message: 'Failed to complete ride',
+        error: error.message
+      };
+    }
+  }
+
+  /**
+   * Delete a ride (Admin only)
+   */
+  async deleteRide(rideId) {
+    try {
+      const ride = await Ride.findByIdAndDelete(rideId);
+
+      if (!ride) {
+        return {
+          success: false,
+          message: 'Ride not found'
+        };
+      }
+
+      return {
+        success: true,
+        message: 'Ride deleted successfully'
+      };
+    } catch (error) {
+      console.error('Delete ride error:', error);
+      return {
+        success: false,
+        message: 'Failed to delete ride',
+        error: error.message
+      };
+    }
+  }
+
+  /**
+   * Rate a ride (User)
+   */
+  async rateRide(rideId, userId, userName, rating, comment) {
+    try {
+      const ride = await Ride.findById(rideId);
+
+      if (!ride) {
+        return { success: false, message: 'Ride not found' };
+      }
+
+      // Check if user already rated
+      const existingRating = ride.ratings.find(
+        r => r.userId.toString() === userId.toString()
+      );
+
+      if (existingRating) {
+        // Update existing rating
+        existingRating.rating = rating;
+        existingRating.comment = comment || '';
+      } else {
+        ride.ratings.push({
+          userId,
+          userName,
+          rating,
+          comment: comment || '',
+        });
+      }
+
+      await ride.save();
+
+      // Calculate average
+      const avgRating = ride.ratings.reduce((sum, r) => sum + r.rating, 0) / ride.ratings.length;
+
+      return {
+        success: true,
+        ride,
+        averageRating: parseFloat(avgRating.toFixed(1))
+      };
+    } catch (error) {
+      console.error('Rate ride error:', error);
+      return {
+        success: false,
+        message: 'Failed to rate ride',
         error: error.message
       };
     }

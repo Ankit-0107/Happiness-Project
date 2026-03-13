@@ -6,7 +6,7 @@ const rideService = require('../services/rideService');
  */
 
 const setupSocketHandlers = (io) => {
-  
+
   io.on('connection', (socket) => {
     console.log(`✅ Client connected: ${socket.id}`);
 
@@ -40,7 +40,7 @@ const setupSocketHandlers = (io) => {
           // Broadcast updated location and route to all clients in the ride room
           io.to(`ride:${rideId}`).emit('locationUpdated', {
             rideId,
-            currentLocation: result.ride.currentLocation,
+            location: result.ride.location,
             route: result.ride.route,
             timestamp: new Date()
           });
@@ -86,7 +86,7 @@ const setupSocketHandlers = (io) => {
      */
     socket.on('rideCompleted', (data) => {
       const { rideId } = data;
-      
+
       // Notify all clients in the ride room
       io.to(`ride:${rideId}`).emit('rideEnded', {
         rideId,
@@ -102,6 +102,23 @@ const setupSocketHandlers = (io) => {
      */
     socket.on('disconnect', () => {
       console.log(`❌ Client disconnected: ${socket.id}`);
+    });
+
+    /**
+     * Handle new scheduled ride
+     */
+    socket.on('rideScheduled', (ride) => {
+      // Broadcast to all connected clients so they can update their maps
+      socket.broadcast.emit('rideScheduled', ride);
+      console.log(`📅 New ride scheduled: ${ride.title}`);
+    });
+
+    /**
+     * Handle ride starting
+     */
+    socket.on('rideStarted', (rideId) => {
+      io.emit('rideStarted', { rideId });
+      console.log(`🚀 Ride started: ${rideId}`);
     });
 
   });

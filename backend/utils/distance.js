@@ -10,18 +10,18 @@
  */
 const calculateDistance = (lat1, lon1, lat2, lon2) => {
   const R = 6371; // Earth's radius in kilometers
-  
+
   const dLat = toRad(lat2 - lat1);
   const dLon = toRad(lon2 - lon1);
-  
-  const a = 
+
+  const a =
     Math.sin(dLat / 2) * Math.sin(dLat / 2) +
     Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
     Math.sin(dLon / 2) * Math.sin(dLon / 2);
-  
+
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   const distance = R * c;
-  
+
   return distance;
 };
 
@@ -44,14 +44,43 @@ const toRad = (degrees) => {
  */
 const isWithinProximity = (userLat, userLon, vehicleLat, vehicleLon, maxDistanceKm) => {
   const distance = calculateDistance(userLat, userLon, vehicleLat, vehicleLon);
-  
+
   return {
     isWithinRange: distance <= maxDistanceKm,
     distance: parseFloat(distance.toFixed(2))
   };
 };
 
+/**
+ * Distance from a point to a line segment approximation
+ */
+const distanceToSegment = (pLat, pLon, vLat, vLon, wLat, wLon) => {
+  const l2 = Math.pow(wLat - vLat, 2) + Math.pow(wLon - vLon, 2);
+  if (l2 === 0) return calculateDistance(pLat, pLon, vLat, vLon);
+  let t = ((pLat - vLat) * (wLat - vLat) + (pLon - vLon) * (wLon - vLon)) / l2;
+  t = Math.max(0, Math.min(1, t));
+  const projLat = vLat + t * (wLat - vLat);
+  const projLon = vLon + t * (wLon - vLon);
+  return calculateDistance(pLat, pLon, projLat, projLon);
+};
+
+/**
+ * Find minimum distance from user point to geojson polyline coordinates
+ */
+const distanceToPolyline = (userLat, userLon, coordinates) => {
+  if (!coordinates || coordinates.length < 2) return Infinity;
+  let minDistance = Infinity;
+  for (let i = 0; i < coordinates.length - 1; i++) {
+    const p1 = coordinates[i]; // [lon, lat]
+    const p2 = coordinates[i + 1];
+    const dist = distanceToSegment(userLat, userLon, p1[1], p1[0], p2[1], p2[0]);
+    if (dist < minDistance) minDistance = dist;
+  }
+  return minDistance;
+};
+
 module.exports = {
   calculateDistance,
-  isWithinProximity
+  isWithinProximity,
+  distanceToPolyline
 };

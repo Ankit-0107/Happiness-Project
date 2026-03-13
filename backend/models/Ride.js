@@ -1,17 +1,34 @@
 const mongoose = require('mongoose');
 
 const rideSchema = new mongoose.Schema({
-  rideName: {
+  title: {
+    type: String,
+    trim: true,
+    default: 'Happiness Ride'
+  },
+  rideName: { // Keeping for backward compatibility
     type: String,
     required: true,
     trim: true
   },
+  scheduledStartTime: {
+    type: Date,
+    default: null
+  },
+  vehicleName: {
+    type: String,
+    default: 'Happiness Bus'
+  },
+  maxPassengers: {
+    type: Number,
+    default: 10
+  },
   status: {
     type: String,
-    enum: ['active', 'completed', 'cancelled'],
+    enum: ['scheduled', 'active', 'completed', 'cancelled'],
     default: 'active'
   },
-  currentLocation: {
+  location: { // Renamed from currentLocation for Geospatial query requirement
     type: {
       type: String,
       enum: ['Point'],
@@ -41,6 +58,13 @@ const rideSchema = new mongoose.Schema({
       default: Date.now
     }
   }],
+  ratings: [{
+    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    userName: String,
+    rating: { type: Number, min: 1, max: 5 },
+    comment: { type: String, default: '' },
+    createdAt: { type: Date, default: Date.now }
+  }],
   destination: {
     type: {
       type: String,
@@ -66,7 +90,7 @@ const rideSchema = new mongoose.Schema({
 });
 
 // Index for geospatial queries
-rideSchema.index({ currentLocation: '2dsphere' });
+rideSchema.index({ location: '2dsphere' });
 
 const Ride = mongoose.model('Ride', rideSchema);
 

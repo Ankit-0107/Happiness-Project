@@ -5,6 +5,7 @@ const socketIo = require('socket.io');
 const cors = require('cors');
 const connectDB = require('./config/database');
 const rideRoutes = require('./routes/rideRoutes');
+const authRoutes = require('./routes/authRoutes');
 const setupSocketHandlers = require('./sockets/rideSocket');
 
 // Initialize Express app
@@ -45,6 +46,7 @@ app.get('/health', (req, res) => {
 
 // API Routes
 app.use('/api/rides', rideRoutes);
+app.use('/api/auth', authRoutes);
 
 // Setup Socket.io handlers
 setupSocketHandlers(io);

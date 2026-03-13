@@ -115,6 +115,24 @@ class SocketService {
   }
 
   /**
+   * Listen to an event generically
+   */
+  on(event, callback) {
+    if (this.socket) {
+      this.socket.on(event, callback);
+    }
+  }
+
+  /**
+   * Emit an event generically
+   */
+  emit(event, data) {
+    if (this.socket) {
+      this.socket.emit(event, data);
+    }
+  }
+
+  /**
    * Remove event listener
    */
   off(event) {

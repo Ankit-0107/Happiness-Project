@@ -1,381 +1,440 @@
-# 🎉 HAPPINESS CAMPAIGN - BTech Project
+# 🎉 Happiness Campaign — Real-Time Ride Tracking System
 
-A **production-ready** full-stack web application that enables users to track and join a moving "Happiness Ride" in real-time with geolocation-based validation.
-
----
-
-## 📋 PROJECT OVERVIEW
-
-The Happiness Campaign is a real-time location-based web application where:
-- Users can view a live happiness ride moving on a map
-- Users can join the ride if they are within **5 km** of the vehicle
-- Route automatically updates when new users join
-- Real-time updates broadcast to all connected users via WebSockets
+A full-stack MERN application for tracking "Happiness Rides" in real-time. Users can view live ride routes on an interactive map, join moving vehicles within proximity, rate rides, and discover nearby rides. Admins can schedule, manage, and delete rides.
 
 ---
 
-## 🛠️ TECHNOLOGY STACK
+## 📋 Table of Contents
 
-### Backend
-- **Node.js** - JavaScript runtime
-- **Express.js** - Web framework
-- **MongoDB** - Database
-- **Socket.io** - Real-time bidirectional communication
-- **Mapbox Directions API** - Route calculation
-
-### Frontend
-- **React.js** - UI framework
-- **Mapbox GL JS** - Interactive maps
-- **Socket.io Client** - Real-time updates
-- **Axios** - HTTP requests
+- [Tech Stack](#-tech-stack)
+- [Project Structure](#-project-structure)
+- [Prerequisites](#-prerequisites)
+- [Setup Guide](#-setup-guide)
+  - [1. Clone the Repository](#1-clone-the-repository)
+  - [2. MongoDB Atlas Setup](#2-mongodb-atlas-setup)
+  - [3. Mapbox Setup](#3-mapbox-setup)
+  - [4. Backend Setup](#4-backend-setup)
+  - [5. Frontend Setup](#5-frontend-setup)
+  - [6. Run the Application](#6-run-the-application)
+- [Admin Setup Guide](#-admin-setup-guide)
+- [User Roles & Permissions](#-user-roles--permissions)
+- [API Reference](#-api-reference)
+- [Features](#-features)
+- [Architecture](#-architecture)
 
 ---
 
-## 📁 PROJECT STRUCTURE
+## 🛠 Tech Stack
+
+| Layer      | Technology                |
+|------------|---------------------------|
+| Frontend   | React.js, Mapbox GL JS    |
+| Backend    | Node.js, Express.js       |
+| Database   | MongoDB Atlas (Cloud)     |
+| Real-time  | Socket.IO                 |
+| Auth       | JWT, bcrypt               |
+| Maps/Routing | Mapbox Directions API   |
+
+---
+
+## 📁 Project Structure
 
 ```
-happiness-campaign/
-│
+random1/
 ├── backend/
 │   ├── config/
-│   │   └── database.js          # MongoDB connection
+│   │   └── db.js                  # MongoDB Atlas connection
 │   ├── controllers/
-│   │   └── rideController.js    # Request handlers
+│   │   ├── authController.js      # Register, Login, GetMe
+│   │   └── rideController.js      # CRUD for rides + join + rate
+│   ├── middleware/
+│   │   └── authMiddleware.js      # JWT protect + adminOnly guard
 │   ├── models/
-│   │   └── Ride.js              # MongoDB schema
+│   │   ├── Ride.js                # Ride schema (location, route, ratings)
+│   │   └── userModel.js           # User schema (name, email, password, role)
 │   ├── routes/
-│   │   └── rideRoutes.js        # API routes
+│   │   ├── authRoutes.js          # /api/auth/*
+│   │   └── rideRoutes.js          # /api/rides/*
 │   ├── services/
-│   │   ├── rideService.js       # Business logic
-│   │   └── mapboxService.js     # Mapbox integration
+│   │   ├── mapboxService.js       # Mapbox Directions API integration
+│   │   └── rideService.js         # Business logic for rides
 │   ├── sockets/
-│   │   └── rideSocket.js        # WebSocket handlers
+│   │   └── rideSocket.js          # Socket.IO event handlers
 │   ├── utils/
-│   │   └── distance.js          # Haversine formula
-│   ├── .env.example             # Environment template
-│   ├── package.json
-│   └── server.js                # Entry point
-│
+│   │   └── distance.js            # Haversine & polyline distance math
+│   ├── make_admin.js              # Script to promote user to admin
+│   ├── fix_routes.js              # Script to backfill scheduled routes
+│   ├── test-vehicle-simulator.js  # Simulate a moving vehicle
+│   ├── server.js                  # Express + Socket.IO entry point
+│   ├── .env                       # Environment variables (DO NOT COMMIT)
+│   └── package.json
 ├── frontend/
-│   ├── public/
-│   │   └── index.html           # HTML template
 │   ├── src/
 │   │   ├── components/
-│   │   │   ├── MapView.js       # Map component
-│   │   │   ├── MapView.css
-│   │   │   ├── RideInfo.js      # Ride details
-│   │   │   └── RideInfo.css
+│   │   │   ├── MapView.js         # Interactive Mapbox map
+│   │   │   ├── RideInfo.js        # Ride details, join, rate, admin delete
+│   │   │   ├── NearbyRides.jsx    # Nearby rides discovery
+│   │   │   ├── ScheduleRideForm.jsx # Admin ride scheduling form
+│   │   │   └── LocationInput.jsx  # Mapbox place search autocomplete
+│   │   ├── pages/
+│   │   │   ├── Login.jsx          # Login page
+│   │   │   └── Register.jsx       # Registration page
+│   │   ├── context/
+│   │   │   └── AuthContext.jsx    # Global auth state (JWT + role)
 │   │   ├── services/
-│   │   │   ├── apiService.js    # API calls
-│   │   │   └── socketService.js # WebSocket client
+│   │   │   ├── apiService.js      # Axios API calls
+│   │   │   └── socketService.js   # Socket.IO client
 │   │   ├── utils/
-│   │   │   └── geolocation.js   # Location utilities
-│   │   ├── App.js               # Main component
-│   │   ├── App.css
-│   │   └── index.js             # Entry point
-│   ├── .env.example             # Environment template
+│   │   │   └── geolocation.js     # Browser geolocation helpers
+│   │   ├── App.js                 # Main app component
+│   │   └── App.css                # Global styles (dark glassmorphism)
+│   ├── .env                       # Frontend env (DO NOT COMMIT)
 │   └── package.json
-│
 └── README.md
 ```
 
 ---
 
-## 🚀 INSTALLATION & SETUP
+## ✅ Prerequisites
 
-### Prerequisites
-- **Node.js** (v16 or higher)
-- **MongoDB** (local or Atlas)
-- **Mapbox Account** (free tier)
+Before you begin, make sure you have:
 
-### Step 1: Clone the Repository
+- **Node.js** v16 or later → [Download](https://nodejs.org/)
+- **npm** (comes with Node.js)
+- **Git** → [Download](https://git-scm.com/)
+- **MongoDB Atlas account** (free) → [Sign up](https://www.mongodb.com/atlas)
+- **Mapbox account** (free) → [Sign up](https://account.mapbox.com/auth/signup/)
+- A **modern browser** (Chrome, Firefox, Edge)
+
+---
+
+## 🚀 Setup Guide
+
+### 1. Clone the Repository
+
 ```bash
-git clone <repository-url>
-cd happiness-campaign
+git clone <your-repo-url>
+cd random1
 ```
 
-### Step 2: Setup Backend
+---
+
+### 2. MongoDB Atlas Setup
+
+1. Go to [MongoDB Atlas](https://cloud.mongodb.com/) and sign in.
+2. Click **"Build a Database"** → choose the **Free Shared** tier.
+3. Select a cloud provider and region closest to you.
+4. Click **"Create Cluster"** and wait for it to provision (~2 minutes).
+5. Under **Database Access**, click **"Add New Database User"**:
+   - Enter a username and a strong password.
+   - Grant **Read and write to any database**.
+   - Click **"Add User"**.
+6. Under **Network Access**, click **"Add IP Address"**:
+   - Click **"Allow Access from Anywhere"** (`0.0.0.0/0`) for development.
+   - Click **"Confirm"**.
+7. Go back to **Database** → click **"Connect"** on your cluster.
+8. Choose **"Connect your application"**.
+9. Copy the connection string. It will look like:
+   ```
+   mongodb+srv://<username>:<password>@cluster0.xxxxx.mongodb.net/?retryWrites=true&w=majority
+   ```
+10. Replace `<username>` and `<password>` with your database user credentials.
+11. Add a database name after `.net/`, for example:
+    ```
+    mongodb+srv://myuser:mypass@cluster0.xxxxx.mongodb.net/happiness_campaign?retryWrites=true&w=majority
+    ```
+
+> **Save this connection string.** You'll need it in Step 4.
+
+---
+
+### 3. Mapbox Setup
+
+1. Go to [Mapbox](https://account.mapbox.com/) and sign in.
+2. On your dashboard, copy your **Default public token** (starts with `pk.`).
+
+> **Save this token.** You'll need it for both backend and frontend `.env` files.
+
+---
+
+### 4. Backend Setup
 
 ```bash
 cd backend
 npm install
 ```
 
-Create `.env` file from template:
-```bash
-cp .env.example .env
-```
+Create a `.env` file in the `backend/` folder:
 
-Edit `.env` file:
 ```env
-MONGODB_URI=mongodb://localhost:27017/happiness-campaign
+# Server
 PORT=5000
-MAPBOX_ACCESS_TOKEN=your_mapbox_token_here
-CORS_ORIGIN=http://localhost:3000
-MAX_JOIN_DISTANCE_KM=5
+
+# MongoDB Atlas connection string (from Step 2)
+MONGODB_URI=mongodb+srv://<username>:<password>@cluster0.xxxxx.mongodb.net/happiness_campaign?retryWrites=true&w=majority
+
+# JWT Secret (any random string, keep it secret)
+JWT_SECRET=your_super_secret_jwt_key_here_change_this
+
+# Mapbox (from Step 3)
+MAPBOX_ACCESS_TOKEN=pk.your_mapbox_public_token_here
+
+# Optional: Email notifications via Gmail
+# EMAIL_USER=your_email@gmail.com
+# EMAIL_PASS=your_app_password
+
+# Optional: Max distance to join a ride (default: 5km)
+# MAX_JOIN_DISTANCE_KM=5
 ```
 
-**Get Mapbox Token:**
-1. Go to https://www.mapbox.com/
-2. Sign up for free account
-3. Go to Account → Tokens
-4. Copy your default token
+#### Important Notes:
+- For `JWT_SECRET`, use a random string (e.g., `myapp_secret_2024_xyz`). **Never share this.**
+- For Gmail email setup, you need to enable [App Passwords](https://support.google.com/accounts/answer/185833) in your Google account.
+- The `MONGODB_URI` variable name must match exactly (the app uses `process.env.MONGODB_URI`).
 
-### Step 3: Setup Frontend
+---
+
+### 5. Frontend Setup
 
 ```bash
 cd ../frontend
 npm install
 ```
 
-Create `.env` file:
-```bash
-cp .env.example .env
-```
+Create a `.env` file in the `frontend/` folder:
 
-Edit `.env` file:
 ```env
+# Backend API URL
 REACT_APP_API_URL=http://localhost:5000
-REACT_APP_MAPBOX_TOKEN=your_mapbox_token_here
+
+# Mapbox public token (same token from Step 3)
+REACT_APP_MAPBOX_TOKEN=pk.your_mapbox_public_token_here
+
+# Optional: Default map center coordinates
 REACT_APP_DEFAULT_LAT=28.6139
 REACT_APP_DEFAULT_LNG=77.2090
 REACT_APP_DEFAULT_ZOOM=12
 ```
 
-### Step 4: Start MongoDB
-
-**Local MongoDB:**
-```bash
-mongod
-```
-
-**Or use MongoDB Atlas** (cloud) and update the connection string in backend `.env`
-
 ---
 
-## ▶️ RUNNING THE APPLICATION
+### 6. Run the Application
 
-### Terminal 1 - Start Backend
+Open **two separate terminals**:
+
+**Terminal 1 — Start the Backend:**
 ```bash
 cd backend
-npm start
+npm run dev
 ```
-
 You should see:
 ```
-✅ MongoDB Connected: localhost
+✅ MongoDB Connected
 🚀 Server running on port 5000
 ```
 
-### Terminal 2 - Start Frontend
+**Terminal 2 — Start the Frontend:**
 ```bash
 cd frontend
 npm start
 ```
-
-Frontend will open at: **http://localhost:3000**
+The app will open at `http://localhost:3000`.
 
 ---
 
-## 🧪 TESTING THE APPLICATION
+## 👑 Admin Setup Guide
 
-### Method 1: Using MongoDB Compass or Shell
+The system uses role-based access control. By default, all new registrations create a **regular user**. To create an admin:
 
-**Insert a test ride:**
-```javascript
-db.rides.insertOne({
-  rideName: "Happiness Express",
-  status: "active",
-  currentLocation: {
-    type: "Point",
-    coordinates: [77.2090, 28.6139]  // [longitude, latitude] - Delhi
-  },
-  destination: {
-    type: "Point",
-    coordinates: [77.2295, 28.6358]  // Connaught Place
-  },
-  waypoints: [],
-  speed: 40,
-  route: null
-})
+### Step 1: Register an Account
+
+Open the app at `http://localhost:3000/register` and create an account:
+- Name: `Admin User`
+- Email: `admin@example.com`
+- Password: `your_password`
+
+### Step 2: Promote to Admin
+
+Open a terminal in the `backend/` folder and run:
+
+```bash
+node make_admin.js admin@example.com
 ```
 
-### Method 2: Using Postman
-
-**Create Ride:**
+Expected output:
 ```
-POST http://localhost:5000/api/rides
-Content-Type: application/json
-
-{
-  "rideName": "Happiness Express",
-  "currentLocation": {
-    "coordinates": [77.2090, 28.6139]
-  },
-  "destination": {
-    "coordinates": [77.2295, 28.6358]
-  },
-  "speed": 40
-}
+✅ Connected to MongoDB Atlas
+🎉 Success! "Admin User" (admin@example.com) is now an ADMIN.
 ```
 
-### Method 3: Simulate Vehicle Movement
+### Step 3: Re-Login
 
-Create a file `backend/test-movement.js`:
+**Important:** You must log out and log back in after promotion. This ensures the JWT token is refreshed with the new `admin` role.
 
-```javascript
-const io = require('socket.io-client');
+### Step 4: Verify Admin Access
 
-const socket = io('http://localhost:5000');
-
-const rideId = 'YOUR_RIDE_ID_HERE'; // Replace with actual ride ID
-
-// Simulate movement
-let lat = 28.6139;
-let lng = 77.2090;
-
-setInterval(() => {
-  lat += 0.001; // Move north
-  lng += 0.001; // Move east
-  
-  socket.emit('vehicleLocationUpdate', {
-    rideId: rideId,
-    location: { latitude: lat, longitude: lng }
-  });
-  
-  console.log(`Moved to: ${lat}, ${lng}`);
-}, 5000); // Every 5 seconds
-```
-
-Run: `node backend/test-movement.js`
+After logging in, you should see:
+- ✅ **"📅 Schedule a New Ride"** button appears
+- ✅ **🗑️ Delete buttons** appear on all rides (active, nearby, and scheduled)
+- ❌ "⭐ Rate This Ride" button is hidden (admins manage, not rate)
 
 ---
 
-## 🎯 KEY FEATURES DEMONSTRATION
+## 🔐 User Roles & Permissions
 
-### 1. Real-Time Location Updates
-- Vehicle marker moves on map
-- Route updates automatically
-- All connected users see changes
-
-### 2. 5km Proximity Validation
-- User clicks "Join Ride"
-- Backend validates distance
-- If > 5km, join is rejected
-- Error message shows actual distance
-
-### 3. Route Recalculation
-- User within 5km joins successfully
-- Mapbox calculates new route
-- Route includes new waypoint
-- All users see updated route
-
-### 4. Socket.io Real-Time Events
-- Location updates broadcast
-- Route changes propagate
-- Multiple users stay synchronized
+| Feature                      | Admin | Regular User |
+|------------------------------|-------|-------------|
+| Register & Login             | ✅    | ✅          |
+| View rides on interactive map | ✅   | ✅          |
+| View ride routes on map      | ✅    | ✅          |
+| Discover nearby rides        | ✅    | ✅          |
+| Join rides (within 5km range) | ✅   | ✅          |
+| Rate rides (⭐ 1–5 stars)    | ❌    | ✅          |
+| Schedule new rides           | ✅    | ❌          |
+| Delete any ride              | ✅    | ❌          |
 
 ---
 
-## 🎓 VIVA PREPARATION
+## 📡 API Reference
 
-### Core Concepts to Explain
+### Authentication
 
-**1. Why WebSockets over HTTP?**
-> HTTP is request-response. For real-time tracking, we need continuous updates. WebSockets maintain a persistent connection, allowing the server to push updates to clients instantly.
-
-**2. Why Server-Side Validation?**
-> Client-side validation can be bypassed. The 5km rule is enforced on the backend using the Haversine formula, ensuring users cannot cheat the system.
-
-**3. How Does Route Recalculation Work?**
-> When a user joins, we send: current location → user's location → destination to Mapbox Directions API. It returns an optimized route, which we store and broadcast.
-
-**4. What is the Haversine Formula?**
-> A mathematical formula to calculate great-circle distance between two points on a sphere using latitude/longitude. Used to ensure accurate distance validation.
-
-**5. Database Choice: Why MongoDB?**
-> GeoJSON support with 2dsphere indexes makes MongoDB ideal for location-based queries. We store coordinates as GeoJSON Point objects.
-
-**6. Scalability Considerations**
-> Socket.io rooms ensure messages only go to relevant users. We could add Redis for session management and horizontal scaling.
-
----
-
-## 🐛 TROUBLESHOOTING
-
-### Issue: Map doesn't load
-**Solution:** Check Mapbox token in frontend `.env`
-
-### Issue: "Ride not found"
-**Solution:** Create a test ride in MongoDB
-
-### Issue: Location permission denied
-**Solution:** Allow location access in browser settings
-
-### Issue: Distance validation always fails
-**Solution:** Verify coordinates are [longitude, latitude] not [lat, lng]
-
-### Issue: Socket not connecting
-**Solution:** Ensure backend is running and CORS_ORIGIN is correct
-
----
-
-## 📊 API ENDPOINTS
+| Method | Endpoint            | Access  | Description          |
+|--------|---------------------|---------|----------------------|
+| POST   | `/api/auth/register` | Public  | Register new user    |
+| POST   | `/api/auth/login`    | Public  | Login & get JWT      |
+| GET    | `/api/auth/me`       | Private | Get current user info |
 
 ### Rides
+
+| Method | Endpoint                  | Access       | Description                     |
+|--------|---------------------------|--------------|---------------------------------|
+| GET    | `/api/rides`              | Public       | Get all active rides            |
+| GET    | `/api/rides/scheduled`    | Public       | Get all scheduled rides         |
+| GET    | `/api/rides/nearby`       | Public       | Find rides within 10km          |
+| GET    | `/api/rides/:id`          | Public       | Get ride by ID                  |
+| POST   | `/api/rides/schedule`     | Admin only   | Schedule a new ride             |
+| POST   | `/api/rides/:rideId/join` | Authenticated | Join ride (5km proximity check) |
+| POST   | `/api/rides/:id/rate`     | Authenticated | Rate a ride (1–5 stars)         |
+| DELETE | `/api/rides/:id`          | Admin only   | Delete a ride                   |
+| PUT    | `/api/rides/:rideId/location` | Public   | Update vehicle location         |
+| PUT    | `/api/rides/:id/complete` | Public       | Mark ride as completed          |
+
+### Query Parameters for Nearby Rides
+
 ```
-GET    /api/rides           - Get all active rides
-GET    /api/rides/:id       - Get ride by ID
-POST   /api/rides           - Create new ride
-POST   /api/rides/:id/join  - Join ride (5km validation)
-PUT    /api/rides/:id/location - Update vehicle location
-PUT    /api/rides/:id/complete - Complete ride
+GET /api/rides/nearby?lat=28.6139&lng=77.2090&radius=10
 ```
 
-### Socket.io Events
+---
 
-**Client → Server:**
-- `joinRideRoom` - Join a ride's updates
-- `leaveRideRoom` - Leave ride updates
-- `vehicleLocationUpdate` - Update vehicle position
+## ✨ Features
 
-**Server → Client:**
-- `locationUpdated` - Vehicle moved
-- `routeUpdated` - Route recalculated
-- `rideEnded` - Ride completed
+### 🗺️ Interactive Real-Time Map
+- Mapbox GL JS powered map with live vehicle tracking
+- Route lines drawn in real-time (red for active, blue dashed for scheduled)
+- Scheduled ride markers (🕒) with popup info
+- Auto-fit map bounds to show all rides
+
+### 🔐 JWT Authentication
+- Secure registration and login
+- Password hashing with bcrypt (10 salt rounds)
+- JWT tokens valid for 30 days
+- Protected API endpoints
+
+### 📅 Ride Scheduling (Admin)
+- Search for places using Mapbox Geocoding API (Google Maps-like search)
+- Pre-calculates optimal route at creation time
+- Real-time broadcast to all connected clients via Socket.IO
+
+### 🌍 Nearby Rides Discovery
+- MongoDB `$nearSphere` geospatial query with `2dsphere` index
+- Automatic browser geolocation (HTML5 Geolocation API)
+- 10km search radius
+
+### 🚗 Smart Join (Proximity Validation)
+- Must be within **5km of the vehicle**
+- Must be within **10km of the route polyline**
+- Route automatically recalculates through the user's pickup point
+- All connected clients see the updated route instantly
+
+### ⭐ Ride Ratings
+- Users can rate rides 1–5 stars with optional comments
+- Average rating displayed on ride info
+- One rating per user per ride (updates on re-rate)
+
+### 🗑️ Admin Ride Management
+- Delete any ride from three locations in the UI
+- Confirmation dialog before deletion
+- Auto-refresh of all ride lists after deletion
+
+### 🌗 Dark Glassmorphism UI
+- Premium dark theme with frosted glass card effects
+- Inter font from Google Fonts
+- Gradient accents (orange → pink → purple)
+- Smooth micro-animations and hover effects
 
 ---
 
-## 🏆 PROJECT HIGHLIGHTS
+## 🏛 Architecture
 
-✅ **Production-Ready Code** - Clean, modular, documented  
-✅ **Real-Time Updates** - WebSocket-based live tracking  
-✅ **Geolocation Security** - Server-side proximity validation  
-✅ **Professional UI** - Responsive, intuitive design  
-✅ **Scalable Architecture** - MVC pattern, service layer  
-✅ **Industry Standards** - Environment variables, error handling  
-
----
-
-## 📝 LICENSE
-
-This project is for educational purposes (BTech submission).
-
----
-
-## 👨‍💻 DEVELOPED BY
-
-**BTech Student**  
-Academic Year 2024-25
-
----
-
-## 🙏 ACKNOWLEDGMENTS
-
-- Mapbox for mapping services
-- Socket.io for real-time communication
-- MongoDB for geospatial data support
+```
+┌──────────────────┐       Socket.IO        ┌──────────────────┐
+│                  │◄──────────────────────►│                  │
+│   React.js       │                        │   Express.js     │
+│   Frontend       │──── REST API ──────────│   Backend        │
+│                  │   (Axios + JWT)        │                  │
+│   • MapView      │                        │   • Auth Routes  │
+│   • RideInfo     │                        │   • Ride Routes  │
+│   • ScheduleForm │                        │   • Socket.IO    │
+│   • NearbyRides  │                        │   • Mapbox Svc   │
+│                  │                        │                  │
+└──────────────────┘                        └────────┬─────────┘
+                                                     │
+                                                     │ Mongoose
+                                                     ▼
+                                            ┌──────────────────┐
+                                            │  MongoDB Atlas   │
+                                            │  (Cloud DB)      │
+                                            │                  │
+                                            │  • Users         │
+                                            │  • Rides         │
+                                            │  • 2dsphere idx  │
+                                            └──────────────────┘
+```
 
 ---
 
-**Ready to spread happiness! 🎉**
+## 🧪 Testing with Vehicle Simulator
+
+To simulate a moving vehicle for demo purposes:
+
+```bash
+cd backend
+node test-vehicle-simulator.js
+```
+
+This creates an active ride and simulates GPS movement along a route.
+
+---
+
+## 🔧 Troubleshooting
+
+| Issue | Solution |
+|-------|----------|
+| `MONGODB_URI` connection error | Check your Atlas credentials, IP whitelist, and that the cluster is running |
+| Map not loading | Verify `REACT_APP_MAPBOX_TOKEN` is set correctly in `frontend/.env` |
+| Scheduled routes not showing | Run `node fix_routes.js` in `backend/` to backfill route data |
+| "Not authorized" on schedule/delete | Ensure you ran `make_admin.js` AND logged out/back in |
+| Socket events not working | Check that backend is running on port 5000 and `REACT_APP_API_URL` matches |
+| `Cannot find module` errors | Run `npm install` in both `backend/` and `frontend/` |
+
+---
+
+## 📄 License
+
+This project is for academic purposes (BTech project submission).
+
+---
+
+**Built with ❤️ for the Happiness Campaign**

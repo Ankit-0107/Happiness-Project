@@ -1,6 +1,12 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { Routes, Route, Link, useNavigate } from 'react-router-dom';
 import MapView from './components/MapView';
 import RideInfo from './components/RideInfo';
+import ScheduleRideForm from './components/ScheduleRideForm';
+import NearbyRides from './components/NearbyRides';
+import Login from './pages/Login';
+import Register from './pages/Register';
+import { useAuth } from './context/AuthContext';
 import apiService from './services/apiService';
 import socketService from './services/socketService';
 import { getCurrentLocation, calculateDistance } from './utils/geolocation';
@@ -16,18 +22,30 @@ function App() {
   const [isJoining, setIsJoining] = useState(false);
   const [distanceToVehicle, setDistanceToVehicle] = useState(null);
   const [notification, setNotification] = useState(null);
-  const [userName, setUserName] = useState('');
   const [showNameModal, setShowNameModal] = useState(false);
+  const [tempUserName, setTempUserName] = useState('');
+
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+
+  const [scheduledRides, setScheduledRides] = useState([]);
+  const [showScheduleForm, setShowScheduleForm] = useState(false);
 
   // Fetch active rides on mount
   useEffect(() => {
     fetchActiveRides();
+    fetchScheduledRides();
     getUserLocation();
   }, []);
 
   // Setup socket connection
   useEffect(() => {
     socketService.connect();
+
+    // Listen for new scheduled rides
+    socketService.on('rideScheduled', () => {
+      fetchScheduledRides();
+    });
 
     return () => {
       socketService.disconnect();
@@ -59,8 +77,8 @@ function App() {
 
   // Calculate distance when user location or ride location changes
   useEffect(() => {
-    if (userLocation && ride && ride.currentLocation) {
-      const [vLng, vLat] = ride.currentLocation.coordinates;
+    if (userLocation && ride && ride.location) {
+      const [vLng, vLat] = ride.location.coordinates;
       const distance = calculateDistance(
         userLocation.latitude,
         userLocation.longitude,
@@ -69,7 +87,7 @@ function App() {
       );
       setDistanceToVehicle(distance);
     }
-  }, [userLocation, ride?.currentLocation]);
+  }, [userLocation, ride?.location]);
 
   /**
    * Fetch active rides from API
@@ -82,7 +100,21 @@ function App() {
       }
     } catch (error) {
       console.error('Failed to fetch rides:', error);
-      showNotification('Failed to load rides', 'error');
+      showNotification('Failed to load active rides', 'error');
+    }
+  };
+
+  /**
+   * Fetch scheduled rides from API
+   */
+  const fetchScheduledRides = async () => {
+    try {
+      const result = await apiService.getScheduledRides();
+      if (result.success) {
+        setScheduledRides(result.rides || []);
+      }
+    } catch (error) {
+      console.error('Failed to fetch scheduled rides:', error);
     }
   };
 
@@ -107,7 +139,7 @@ function App() {
     console.log('📍 Location update received:', data);
     setRide(prevRide => ({
       ...prevRide,
-      currentLocation: data.currentLocation,
+      location: data.location,
       route: data.route
     }));
   }, []);
@@ -140,8 +172,9 @@ function App() {
    * Handle join ride request
    */
   const handleJoinRide = async () => {
-    if (!userName.trim()) {
-      setShowNameModal(true);
+    if (!user) {
+      showNotification('Please login to join a ride', 'info');
+      navigate('/login');
       return;
     }
 
@@ -151,13 +184,13 @@ function App() {
       const result = await apiService.joinRide(
         ride._id,
         userLocation,
-        userName
+        user.name
       );
 
       if (result.success) {
         showNotification('Successfully joined the ride! 🎉', 'success');
         setRide(result.ride);
-        
+
         // Notify other users via socket
         socketService.notifyUserJoined(ride._id);
       } else {
@@ -172,16 +205,6 @@ function App() {
   };
 
   /**
-   * Submit name and join ride
-   */
-  const submitNameAndJoin = () => {
-    if (userName.trim()) {
-      setShowNameModal(false);
-      handleJoinRide();
-    }
-  };
-
-  /**
    * Show notification
    */
   const showNotification = (message, type = 'info') => {
@@ -189,58 +212,142 @@ function App() {
     setTimeout(() => setNotification(null), 5000);
   };
 
+  const handleLogout = () => {
+    logout();
+    navigate('/');
+    showNotification('Logged out successfully', 'success');
+  };
+
+  const isAdmin = user && user.role === 'admin';
+
+  const handleDeleteRide = async (rideId) => {
+    if (!window.confirm('Are you sure you want to delete this ride?')) return;
+    try {
+      const result = await apiService.deleteRide(rideId);
+      if (result.success) {
+        showNotification('Ride deleted successfully', 'success');
+        fetchScheduledRides();
+        fetchActiveRides();
+      }
+    } catch (error) {
+      showNotification(error.message || 'Failed to delete ride', 'error');
+    }
+  };
+
+  const handleRateRide = async (rideId, rating, comment) => {
+    try {
+      const result = await apiService.rateRide(rideId, rating, comment);
+      if (result.success) {
+        showNotification(`Rated ${result.averageRating}⭐ - Thank you!`, 'success');
+        setRide(result.ride);
+      }
+    } catch (error) {
+      showNotification(error.message || 'Failed to rate ride', 'error');
+    }
+  };
+
+  // Main Home component
+  const Home = () => (
+    <div className="app-content">
+      <div className="map-section">
+        <MapView ride={ride} userLocation={userLocation} scheduledRides={scheduledRides} />
+      </div>
+
+      <div className="info-section">
+        {showScheduleForm ? (
+          <ScheduleRideForm
+            onCancel={() => setShowScheduleForm(false)}
+            onScheduleSuccess={(newRide) => {
+              setShowScheduleForm(false);
+              showNotification('Ride scheduled successfully!', 'success');
+              fetchScheduledRides();
+              socketService.emit('rideScheduled', newRide);
+            }}
+          />
+        ) : (
+          <>
+            <RideInfo
+              ride={ride}
+              userLocation={userLocation}
+              onJoinRide={handleJoinRide}
+              isJoining={isJoining}
+              distanceToVehicle={distanceToVehicle}
+              isAdmin={isAdmin}
+              user={user}
+              onDeleteRide={handleDeleteRide}
+              onRateRide={handleRateRide}
+            />
+            {isAdmin && (
+              <div style={{ marginTop: '0.75rem', textAlign: 'center' }}>
+                <button
+                  className="submit-btn full-width"
+                  onClick={() => setShowScheduleForm(true)}
+                >
+                  📅 Schedule a New Ride
+                </button>
+              </div>
+            )}
+            <NearbyRides userLocation={userLocation} onRideSelect={setRide} isAdmin={isAdmin} onDeleteRide={handleDeleteRide} />
+
+            {/* Scheduled Rides List - Admin can delete */}
+            {scheduledRides.length > 0 && (
+              <div className="scheduled-rides-panel">
+                <h3>📅 Scheduled Rides</h3>
+                <div className="scheduled-rides-list">
+                  {scheduledRides.map(sr => (
+                    <div key={sr._id} className="scheduled-ride-item">
+                      <div className="sr-info">
+                        <span className="sr-title">{sr.title || sr.rideName}</span>
+                        <span className="sr-time">{sr.scheduledStartTime ? new Date(sr.scheduledStartTime).toLocaleString() : 'TBD'}</span>
+                      </div>
+                      {isAdmin && (
+                        <button className="sr-delete-btn" onClick={() => handleDeleteRide(sr._id)}>🗑️</button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+
   return (
     <div className="app">
       <header className="app-header">
-        <h1>🎉 Happiness Campaign</h1>
-        <p>Track and join the happiness ride in real-time</p>
+        <div className="header-left">
+          <Link to="/" style={{ textDecoration: 'none', color: 'inherit' }}>
+            <h1>🎉 Happiness Campaign</h1>
+          </Link>
+          <p>Track and join the happiness ride in real-time</p>
+        </div>
+        <div className="header-right auth-nav">
+          {user ? (
+            <div className="user-profile">
+              <span className="welcome-text">Hi, {user.name}</span>
+              <button onClick={handleLogout} className="logout-btn">Logout</button>
+            </div>
+          ) : (
+            <div className="auth-links">
+              <Link to="/login" className="login-link">Login</Link>
+              <Link to="/register" className="register-link">Register</Link>
+            </div>
+          )}
+        </div>
       </header>
 
-      <div className="app-content">
-        <div className="map-section">
-          <MapView ride={ride} userLocation={userLocation} />
-        </div>
-
-        <div className="info-section">
-          <RideInfo
-            ride={ride}
-            userLocation={userLocation}
-            onJoinRide={handleJoinRide}
-            isJoining={isJoining}
-            distanceToVehicle={distanceToVehicle}
-          />
-        </div>
-      </div>
+      <Routes>
+        <Route path="/" element={<Home />} />
+        <Route path="/login" element={<Login />} />
+        <Route path="/register" element={<Register />} />
+      </Routes>
 
       {/* Notification */}
       {notification && (
         <div className={`notification ${notification.type}`}>
           {notification.message}
-        </div>
-      )}
-
-      {/* Name Modal */}
-      {showNameModal && (
-        <div className="modal-overlay" onClick={() => setShowNameModal(false)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-            <h3>Enter Your Name</h3>
-            <input
-              type="text"
-              value={userName}
-              onChange={(e) => setUserName(e.target.value)}
-              placeholder="Your name"
-              onKeyPress={(e) => e.key === 'Enter' && submitNameAndJoin()}
-              autoFocus
-            />
-            <div className="modal-actions">
-              <button onClick={() => setShowNameModal(false)} className="cancel-btn">
-                Cancel
-              </button>
-              <button onClick={submitNameAndJoin} className="submit-btn">
-                Join Ride
-              </button>
-            </div>
-          </div>
         </div>
       )}
     </div>

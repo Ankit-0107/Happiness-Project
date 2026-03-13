@@ -8,7 +8,8 @@ mapboxgl.accessToken = process.env.REACT_APP_MAPBOX_TOKEN;
  * MapView Component
  * Displays the interactive map with live route and vehicle marker
  */
-const MapView = ({ ride, userLocation }) => {
+const MapView = (props) => {
+  const { ride, userLocation } = props;
   const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
   const vehicleMarkerRef = useRef(null);
@@ -52,9 +53,9 @@ const MapView = ({ ride, userLocation }) => {
 
   // Update vehicle marker
   useEffect(() => {
-    if (!mapLoaded || !ride || !ride.currentLocation) return;
+    if (!mapLoaded || !ride || !ride.location) return;
 
-    const [lng, lat] = ride.currentLocation.coordinates;
+    const [lng, lat] = ride.location.coordinates;
 
     if (vehicleMarkerRef.current) {
       // Update existing marker
@@ -174,6 +175,109 @@ const MapView = ({ ride, userLocation }) => {
     });
 
   }, [mapLoaded, ride?.waypoints]);
+
+  // Keep references to scheduled markers to remove them if data changes
+  const scheduledMarkersRef = useRef([]);
+
+  // Add scheduled rides markers
+  useEffect(() => {
+    if (!mapLoaded) return;
+
+    // Remove existing scheduled markers
+    scheduledMarkersRef.current.forEach(marker => marker.remove());
+    scheduledMarkersRef.current = [];
+
+    const rides = props.scheduledRides || [];
+
+    if (rides.length === 0) return;
+
+    const bounds = new mapboxgl.LngLatBounds();
+    let hasValidBounds = false;
+
+    rides.forEach(scheduledRide => {
+      if (!scheduledRide.location || !scheduledRide.location.coordinates) return;
+      const [lng, lat] = scheduledRide.location.coordinates;
+
+      const el = document.createElement('div');
+      el.className = 'scheduled-marker';
+      el.innerHTML = '🕒';
+      el.style.fontSize = '24px';
+      el.style.cursor = 'pointer';
+
+      const timeText = scheduledRide.scheduledStartTime
+        ? new Date(scheduledRide.scheduledStartTime).toLocaleString()
+        : 'TBD';
+
+      const marker = new mapboxgl.Marker({ element: el })
+        .setLngLat([lng, lat])
+        .setPopup(
+          new mapboxgl.Popup({ offset: 15 })
+            .setHTML(`<h4>${scheduledRide.title || 'Scheduled Ride'}</h4><p>Starts: ${timeText}</p>`)
+        )
+        .addTo(mapRef.current);
+
+      scheduledMarkersRef.current.push(marker);
+      bounds.extend([lng, lat]);
+      hasValidBounds = true;
+
+      // Draw route if available
+      if (scheduledRide.route) {
+        const routeId = `scheduled-route-${scheduledRide._id}`;
+
+        // Remove old if exists
+        if (mapRef.current.getLayer(routeId)) mapRef.current.removeLayer(routeId);
+        if (mapRef.current.getSource(routeId)) mapRef.current.removeSource(routeId);
+
+        mapRef.current.addSource(routeId, {
+          type: 'geojson',
+          data: scheduledRide.route
+        });
+
+        // Use a dashed or different colored line for scheduled rides
+        mapRef.current.addLayer({
+          id: routeId,
+          type: 'line',
+          source: routeId,
+          layout: {
+            'line-join': 'round',
+            'line-cap': 'round'
+          },
+          paint: {
+            'line-color': '#3498db',
+            'line-width': 4,
+            'line-dasharray': [2, 2],
+            'line-opacity': 0.6
+          }
+        });
+
+        // Keep a reference to the layer ID so we can clean it up later if needed
+        // Storing on the marker object for easy cleanup
+        marker.routeLayerId = routeId;
+      }
+    });
+
+    // Cleanup function for scheduled markers AND their routes
+    scheduledMarkersRef.current.cleanupRoutes = () => {
+      scheduledMarkersRef.current.forEach(marker => {
+        if (marker.routeLayerId && mapRef.current) {
+          if (mapRef.current.getLayer(marker.routeLayerId)) mapRef.current.removeLayer(marker.routeLayerId);
+          if (mapRef.current.getSource(marker.routeLayerId)) mapRef.current.removeSource(marker.routeLayerId);
+        }
+      });
+    };
+
+    // If there is no active ride forcing map bounds over, scale to see all scheduled rides
+    if (hasValidBounds && !props.ride) {
+      mapRef.current.fitBounds(bounds, { padding: 50, maxZoom: 14, duration: 1000 });
+    }
+
+    return () => {
+      if (scheduledMarkersRef.current && scheduledMarkersRef.current.cleanupRoutes) {
+        scheduledMarkersRef.current.cleanupRoutes();
+      }
+    };
+
+  }, [mapLoaded, props.scheduledRides, props.ride]);
 
   return (
     <div className="map-view">
